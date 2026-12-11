@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: account-app
+  profiles:
+    active: local
+kafka:
+  groups:
+    account: account-group
+    audit: audit-group
+  topics:
+    account-create: account.create
+    account-update: account.update
+    account-delete: account.delete
+    account-get: account.get
+    account-get-by-id: account.getById
+    error-logs: error.logs
+    audit-logs: audit.logs
+    external-account-create: external.account.create
+    external-account-update: external.account.update
+    external-account-delete: external.account.delete
+    external-account-get: external.account.get
+    external-account-get-by-id: external.account.getById
+  header: Authorization
+audit:
+  default-user: SYSTEM
+  entity-type: ACCOUNT
+# Безопасность (SPEC §4.6, B7): токен проверяет bank-security-spring (REST) и JwtVerifier (Kafka-слушатели).
+# Секрет — Base64 от >= 32 байт, общий с authorization; значения по умолчанию НЕТ, без него сервис не стартует.
+# bank.security.public-paths не задан: открыты только health/info/prometheus, springdoc и /error.
+bank:
+  security:
+    jwt:
+      secret: ${JWT_SECRET_KEY}
+      issuer: xyzbank-authorization
+      audience: xyzbank
+

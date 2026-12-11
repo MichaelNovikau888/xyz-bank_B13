@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Migration 0.3.0.0 — исправление типов данных в таблице bank_details
+
+        Проблема:
+          kpp      был BIGINT — неверно, т.к. КПП может содержать буквы (A–Z)
+          cor_account был INTEGER — неверно, т.к. корр. счёт 20 цифр (≈ 10²⁰),
+                      что превышает Long.MAX_VALUE (≈ 9.2×10¹⁸)
+
+        Решение:
+          kpp         → VARCHAR(9)   — максимум 9 символов (цифры + возможные буквы)
+          cor_account → VARCHAR(20)  — ровно 20 цифр в российском корр. счёте
+    -->
+
+    <changeSet id="0.3.0.0-1" author="xyzbank"
+               context="prod,test"
+               runOnChange="false">
+        <comment>kpp: BIGINT → VARCHAR(9) — КПП может содержать буквы A–Z</comment>
+
+        <!-- Удаляем unique constraint перед изменением типа -->
+        <dropUniqueConstraint
+                schemaName="public_info"
+                tableName="bank_details"
+                constraintName="bank_details_kpp_key"/>
+
+        <modifyDataType
+                schemaName="public_info"
+                tableName="bank_details"
+                columnName="kpp"
+                newDataType="VARCHAR(9)"/>
+
+        <!-- Восстанавливаем unique constraint -->
+        <addUniqueConstraint
+                schemaName="public_info"
+                tableName="bank_details"
+                columnNames="kpp"
+                constraintName="bank_details_kpp_key"/>
+    </changeSet>
+
+    <changeSet id="0.3.0.0-2" author="xyzbank"
+               context="prod,test"
+               runOnChange="false">
+        <comment>cor_account: INTEGER → VARCHAR(20) — 20 цифр превышают Long.MAX_VALUE</comment>
+
+        <dropUniqueConstraint
+                schemaName="public_info"
+                tableName="bank_details"
+                constraintName="bank_details_cor_account_key"/>
+
+        <modifyDataType
+                schemaName="public_info"
+                tableName="bank_details"
+                columnName="cor_account"
+                newDataType="VARCHAR(20)"/>
+
+        <addUniqueConstraint
+                schemaName="public_info"
+                tableName="bank_details"
+                columnNames="cor_account"
+                constraintName="bank_details_cor_account_key"/>
+    </changeSet>
+
+</databaseChangeLog>
+
+

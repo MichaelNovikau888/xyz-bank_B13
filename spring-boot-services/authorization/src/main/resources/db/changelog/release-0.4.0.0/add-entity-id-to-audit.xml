@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Phase 4: Fix OOM in AuditServiceImpl.logUserUpdate.
+        Добавляем колонку entity_id (Long) и индекс, чтобы заменить
+        findAll() + in-memory regex на точечный запрос WHERE entity_id = :id.
+    -->
+    <changeSet id="add-entity-id-to-audit" author="xyzbank" context="!test">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists schemaName="authorization" tableName="audit" columnName="entity_id"/>
+            </not>
+        </preConditions>
+
+        <addColumn tableName="audit" schemaName="authorization">
+            <column name="entity_id" type="BIGINT">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+
+        <createIndex tableName="audit" schemaName="authorization"
+                     indexName="idx_audit_entity_id">
+            <column name="entity_id"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>
+
+

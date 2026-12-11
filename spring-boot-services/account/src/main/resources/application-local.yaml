@@ -1,0 +1,88 @@
+server:
+  port: 8085
+  servlet:
+    context-path: /api/account
+
+management:
+  server:
+    port: 8185
+  endpoints:
+    web:
+      exposure:
+        include: '*'
+  endpoint:
+    prometheus:
+      enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
+spring:
+  application:
+    name: account-app
+
+  datasource:
+    url: jdbc:postgresql://localhost:5433/postgres
+    username: postgres
+    password: password
+    hikari:
+      maximum-pool-size: 50
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  liquibase:
+    default-schema: account
+    change-log: classpath:/db/changelog/db.changelog-master.yaml
+    enabled: true
+
+  jpa:
+    hibernate:
+      ddl-auto: update       # оставляем none
+    show-sql: false            # включите временно для диагностики
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        default_schema: account
+        # Дополнительные параметры, которые часто помогают:
+        schema_name: account
+
+  # ── Kafka ─────────────────────────────────────────────────────
+  kafka:
+    bootstrap-servers: localhost:9092
+    partitions: 3          # ← Добавлено
+    replicas: 1            # ← Добавлено
+
+    consumer:
+      group-id: account-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted-packages: "com.bank.*"
+
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+# ── Кастомные топики (удобно для KafkaTopic конфига) ─────────────
+kafka:
+  topics:
+    account-create: account.create
+    account-update: account.update
+    account-delete: account.delete
+    account-get: account.get
+    account-get-by-id: account.get-by-id
+
+    external-account-create: external.account.create
+    external-account-update: external.account.update
+    external-account-delete: external.account.delete
+    external-account-get: external.account.get
+    external-account-get-by-id: external.account.get-by-id
+
+    audit-logs: audit.logs
+    error-logs: error.logs
+
+

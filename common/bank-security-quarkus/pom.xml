@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        Quarkus-адаптер общего модуля безопасности (SPEC.md, блок B9). Родителя нет — как у остальных
+        модулей проекта (корневой pom — только агрегатор). Проверку токена делает bank-security-core
+        (одна реализация для Spring, Quarkus и authorization, D10/D11); здесь только JAX-RS/CDI-обвязка.
+
+        Все API фреймворка — provided: сервис обязан иметь JAX-RS (quarkus-rest / quarkus-resteasy-reactive),
+        CDI (quarkus-arc) и MicroProfile Config сам. Quarkus BOM нужен только для версий этих API.
+    -->
+
+    <groupId>com.bank</groupId>
+    <artifactId>bank-security-quarkus</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+    <name>XYZ-Bank — bank-security-quarkus</name>
+
+    <properties>
+        <java.version>17</java.version>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+        <maven.compiler.release>17</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
+        <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
+        <quarkus.platform.version>3.8.6</quarkus.platform.version>
+        <junit.version>5.10.1</junit.version>
+        <assertj.version>3.25.3</assertj.version>
+        <surefire-plugin.version>3.2.5</surefire-plugin.version>
+        <jandex-plugin.version>3.1.6</jandex-plugin.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>${quarkus.platform.group-id}</groupId>
+                <artifactId>${quarkus.platform.artifact-id}</artifactId>
+                <version>${quarkus.platform.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.bank</groupId>
+            <artifactId>bank-security-core</artifactId>
+            <version>1.0.0</version>
+        </dependency>
+
+        <!-- API фреймворка: provided (версии из Quarkus BOM) -->
+        <dependency>
+            <groupId>jakarta.ws.rs</groupId>
+            <artifactId>jakarta.ws.rs-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.inject</groupId>
+            <artifactId>jakarta.inject-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.eclipse.microprofile.config</groupId>
+            <artifactId>microprofile-config-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- io.quarkus.runtime.StartupEvent: ранняя проверка секрета при старте (fail-fast, design п. 6) -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Тесты. Реализация RuntimeDelegate нужна только для Response.status(...) в тесте маппера;
+             сам Quarkus в тестах не запускается (design п. 9). -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <version>${assertj.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkus.resteasy.reactive</groupId>
+            <artifactId>resteasy-reactive-common</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Серверная часть: ResponseBuilderFactory для Response.status(...). Без неё RuntimeDelegate падает
+             с «Resteasy Reactive server side components are not installed» (D14). -->
+        <dependency>
+            <groupId>io.quarkus.resteasy.reactive</groupId>
+            <artifactId>resteasy-reactive</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>${surefire-plugin.version}</version>
+            </plugin>
+            <!-- Без META-INF/jandex.idx Quarkus не увидит @Provider и бины из этого jar. -->
+            <plugin>
+                <groupId>io.smallrye</groupId>
+                <artifactId>jandex-maven-plugin</artifactId>
+                <version>${jandex-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>make-index</id>
+                        <goals>
+                            <goal>jandex</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+

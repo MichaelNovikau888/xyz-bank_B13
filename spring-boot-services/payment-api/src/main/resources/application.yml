@@ -1,0 +1,68 @@
+server:
+  port: 8079
+
+spring:
+  application:
+    name: payment
+  datasource:
+    url: jdbc:postgresql://localhost:5433/postgres
+    username: postgres
+    password: password
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        default_schema: payment
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 3
+  liquibase:  # ← ПРАВИЛЬНО: блок на уровне spring
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+    enabled: true
+
+logging:
+  level:
+    com.bank: INFO
+    org.springframework.kafka: WARN
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    prometheus:
+      enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
+payment:
+  idempotency:
+    sip-hash-k0: 0xA1B2C3D4E5F67890
+    sip-hash-k1: 0x1122334455667788
+
+# Безопасность (SPEC §4.6): токен проверяет bank-security-spring.
+# Секрет — Base64 от >= 32 байт, общий с authorization; значения по умолчанию НЕТ, без него сервис не стартует.
+# bank.security.public-paths не задан: открыты только health/info/prometheus, springdoc и /error.
+bank:
+  security:
+    jwt:
+      secret: ${JWT_SECRET_KEY}
+      issuer: xyzbank-authorization
+      audience: xyzbank
+

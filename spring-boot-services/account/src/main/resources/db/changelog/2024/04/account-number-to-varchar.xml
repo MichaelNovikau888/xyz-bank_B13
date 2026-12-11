@@ -1,0 +1,26 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="
+        http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Рефакторинг: account_number BIGINT → VARCHAR(20).
+        Причина: российский номер счёта = 20 цифр.
+    -->
+    <changeSet author="xyz-bank" id="account-number-to-varchar-2024-001">
+
+        <preConditions onFail="MARK_RAN">
+            <tableExists schemaName="account" tableName="account_details"/>
+        </preConditions>
+
+        <modifyDataType tableName="account_details"
+                        schemaName="account"
+                        columnName="account_number"
+                        newDataType="VARCHAR(20)"/>
+    </changeSet>
+
+</databaseChangeLog>
+

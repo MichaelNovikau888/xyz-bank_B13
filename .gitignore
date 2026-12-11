@@ -1,0 +1,10 @@
+# Локальные секреты — не коммитить (шаблон: .env.example)
+.env
+
+
+# Project exclude paths
+/common/bank-security-core/target/
+/common/bank-security-quarkus/target/
+/common/bank-security-spring/target/
+/history-service-quarkus/target/
+/spring-boot-services/authorization/target/

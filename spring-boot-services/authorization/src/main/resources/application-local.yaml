@@ -1,0 +1,58 @@
+server:
+  port: 8087
+  servlet:
+    context-path: /api/authorization
+
+management:
+  server:
+    port: 8187
+  endpoints:
+    web:
+      exposure:
+        include: '*'
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/postgres?currentSchema=authorization
+    username: postgres
+    password: password
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        default_schema: "\"authorization\""   # ← важно в кавычках
+        format_sql: true
+
+  liquibase:
+    default-schema: authorization
+    liquibase-schema: authorization
+    change-log: db/changelog/db.changelog-master.yaml
+    enabled: true
+    drop-first: false
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+    consumer:
+      group-id: authorization-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      trusted-packages: "com.bank.*"
+
+  application:
+    name: authorization-app
+
+logging:
+  level:
+    com.bank.authorization: DEBUG
+    root: INFO
+
+

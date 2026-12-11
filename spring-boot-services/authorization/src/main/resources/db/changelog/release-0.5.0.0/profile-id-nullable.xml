@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        B3: у персонала (OPERATOR / ADMIN) нет профиля клиента, поэтому users.profile_id должен
+        допускать NULL. Фиктивные значения («0» и т.п.) не используются — только NULL.
+        Префикс id «auth-» — соглашение модуля, не переименовывать.
+    -->
+    <changeSet id="auth-users-profile-id-nullable" author="xyzbank">
+        <dropNotNullConstraint schemaName="authorization" tableName="users"
+                               columnName="profile_id" columnDataType="BIGINT"/>
+    </changeSet>
+
+    <!--
+        B3: в users.role допустимы только три роли. Ограничение на уровне БД — вторая линия защиты
+        поверх проверки в приложении (Kafka-команда user.create принимает роль строкой).
+    -->
+    <changeSet id="auth-users-role-check" author="xyzbank">
+        <sql>
+            ALTER TABLE "authorization".users
+                ADD CONSTRAINT chk_users_role
+                CHECK (role IN ('ROLE_USER', 'ROLE_OPERATOR', 'ROLE_ADMIN'))
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>
+
+

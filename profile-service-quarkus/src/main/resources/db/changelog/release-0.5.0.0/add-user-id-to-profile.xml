@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Release 0.5.0.0 — B10: связь profile.profile с users.id (authorization) через потребитель
+        auth.user.registered.
+
+        user_id NULL — профили, созданные не регистрацией (POST /api/profiles, ADMIN), и уже существующие
+        строки. PostgreSQL и H2 допускают несколько NULL в UNIQUE-колонке, поэтому ограничение им не мешает.
+        Идемпотентность потребителя держится на этом UNIQUE: см. RegistrationConsumer.
+    -->
+    <changeSet id="010-add-user-id-to-profile" author="xyz-bank">
+        <comment>profile.user_id — ссылка на users.id (authorization), заполняется потребителем auth.user.registered</comment>
+        <addColumn tableName="profile" schemaName="profile">
+            <column name="user_id" type="BIGINT" remarks="users.id (authorization); NULL — профиль создан не регистрацией">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+        <createIndex tableName="profile" schemaName="profile" indexName="idx_profile_user_id" unique="true">
+            <column name="user_id"/>
+        </createIndex>
+
+        <rollback>
+            <dropIndex tableName="profile" schemaName="profile" indexName="idx_profile_user_id"/>
+            <dropColumn tableName="profile" schemaName="profile" columnName="user_id"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

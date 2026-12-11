@@ -1,0 +1,48 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="
+        http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Release 0.4.0.0 — удаление устаревшей таблицы outbox_events.
+
+        История:
+          0.2.0.0 — таблица создана для Transactional Outbox (топик suspicious-transfers.result).
+          0.3.0.0 — помечена DEPRECATED: AntifraudOutboxHelper удалён, топик был мёртвым.
+                    OutboxRelayScheduler работал как no-op (пустая очередь).
+          0.4.0.0 — DROP TABLE + DROP INDEX. OutboxRelayScheduler также удалён из сервиса.
+
+        Предусловие onFail="MARK_RAN":
+          Если таблица уже отсутствует (например, в тестовой среде без миграции 0.2.0.0),
+          changeSet помечается как выполненный без ошибки.
+
+        Rollback:
+          Восстановление таблицы намеренно НЕ предусмотрено — данных в ней не было
+          (OutboxRelayScheduler с 0.3.0.0 всегда находил пустую очередь).
+          При необходимости воссоздать таблицу — накатить release-0.2.0.0 повторно вручную.
+    -->
+
+    <changeSet id="antifraud-outbox-drop-0.4.0.0" author="xyz-bank">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="outbox_events"/>
+        </preConditions>
+
+        <comment>Drop deprecated antifraud outbox table and its index (obsolete since 0.3.0.0)</comment>
+
+        <dropIndex tableName="outbox_events" indexName="idx_antifraud_outbox_pending"/>
+        <dropTable tableName="outbox_events" cascadeConstraints="true"/>
+
+        <rollback>
+            <!--
+                Намеренно пустой rollback: данных в таблице не было с 0.3.0.0.
+                Для восстановления схемы выполните вручную changeSet из release-0.2.0.0.
+            -->
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
+
+

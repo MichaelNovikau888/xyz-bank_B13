@@ -1,0 +1,409 @@
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║              XYZ-Bank — Сводка Kafka-топиков по сервисам (v24)                   ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+Условные обозначения:
+  ▶ ПРИНИМАЕТ  — сервис слушает этот топик (@KafkaListener / @Incoming)
+  ◀ ПУБЛИКУЕТ  — сервис пишет в этот топик (kafkaTemplate.send / @Outgoing / Outbox)
+  ⇄ REQUEST/RESPONSE — синхронная пара запрос → ответ через Kafka
+  [Outbox] — публикация через Transactional Outbox (at-least-once, в одной транзакции с БД)
+  [DLQ]    — топик Dead-Letter Queue для повторной обработки
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+1. ACCOUNT-SERVICE  (Spring Boot, порт 8085)
+   Назначение: управление банковскими счетами и кредитными картами
+
+   ▶ ПРИНИМАЕТ:
+      account.create           — создать счёт (AccountCommandConsumer)
+      account.update           — обновить счёт (AccountCommandConsumer)
+      account.delete           — удалить счёт (AccountCommandConsumer)
+      account.get              — получить список счетов (AccountQueryConsumer)
+      account.getById          — получить счёт по ID (AccountQueryConsumer)
+      audit.logs               — подтверждение аудита (AuditConsumer)
+      auth.validate.response   — ответ на валидацию токена [УСТАРЕЛ после v23:
+                                  JWT теперь валидируется локально]
+
+   ◀ ПУБЛИКУЕТ:
+      external.account.create  [Outbox] — AccountDto после создания → history-service
+      external.account.update  [Outbox] — AccountDto после обновления → history-service
+      external.account.delete  [Outbox] — уведомление об удалении → history-service
+      external.account.get     [Outbox] — ответ на запрос списка → вызывающий сервис
+      external.account.getById [Outbox] — ответ на запрос по ID → вызывающий сервис
+      account.events           [Outbox] — события платежей для history-service
+                                          (HistoryOutboxHelper в payment-api пишет сюда,
+                                           но account-service тоже использует этот топик
+                                           через CardEventProducer)
+      card.created             — событие выпуска карты → notification-service
+      card.blocked             — событие блокировки карты → notification-service
+      card.unblocked           — событие разблокировки карты → notification-service
+      card.limit.changed       — событие изменения лимита → notification-service
+      audit.logs               — запись аудита операций (AuditProducer)
+      error.logs               — ошибки обработки команд (KafkaErrorSender)
+
+   Partition key: accountId (строка) — гарантирует порядок событий одного счёта
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+2. ANTIFRAUD-SERVICE  (Spring Boot, порт 8086)
+   Назначение: антифрод-анализ платежей и переводов
+
+   ▶ ПРИНИМАЕТ:
+      payment.antifraud.check   — запрос на проверку платежа от payment-api
+                                  (SuspiciousTransferConsumer.handlePaymentAntifraudCheck)
+      transfer.antifraud.check  — запрос на проверку перевода от transfer-service
+                                  (SuspiciousTransferConsumer.handleTransferAntifraudCheck)
+
+   ◀ ПУБЛИКУЕТ:
+      payment.antifraud.response  — решение ALLOW/REVIEW/BLOCK для payment-api
+                                    (SuspiciousTransferProducer.sendAntifraudResponse)
+                                    Partition key: paymentId
+      transfer.antifraud.response — решение для transfer-service
+                                    (SuspiciousTransferProducer.sendTransferAntifraudResponse)
+                                    Partition key: transferId
+      audit.logs                  — запись аудита решений антифрода (AuditProducer)
+
+   Партиционирование: 3 партиции для параллельной обработки ACCOUNT/CARD/PHONE потоков
+   Idempotency: findByCardTransferId / findByPhoneTransferId / findByAccountTransferId
+                предотвращает повторный анализ при at-least-once доставке
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+3. AUTHORIZATION-SERVICE  (Spring Boot, порт 8081)
+   Назначение: JWT-аутентификация, управление пользователями
+
+   ▶ ПРИНИМАЕТ (Kafka-API для других сервисов):
+      auth.login               — запрос логина → JWT в ответе (AuthCommandHandler)
+      auth.validate            — запрос валидации токена [УСТАРЕЛ для account-service
+                                  с v23; может использоваться другими клиентами]
+      user.create              — создать пользователя (UserCommandHandler)
+      user.update              — обновить пользователя (UserCommandHandler)
+      user.delete              — удалить пользователя (UserCommandHandler)
+      user.get                 — получить пользователя по ID (UserCommandHandler)
+      user.get_all             — получить список пользователей (UserCommandHandler)
+
+   ◀ ПУБЛИКУЕТ:
+      auth.login.response      — JWT-токен или ошибка аутентификации ⇄ auth.login
+      auth.validate.response   — результат валидации токена ⇄ auth.validate
+      user.create.response     — результат создания ⇄ user.create
+      user.update.response     — результат обновления ⇄ user.update
+      user.delete.response     — результат удаления ⇄ user.delete
+      user.get.response        — UserDto или ошибка ⇄ user.get
+      user.get_all.response    — список UserDto ⇄ user.get_all
+      auth.user.registered     [Outbox] — событие регистрации нового пользователя
+                                          (UserRegistrationService → notification-service)
+      auth.user.events         [Outbox] — изменения профиля пользователя
+                                          (UserServiceImpl: create/update/delete)
+      error.logs               — ошибки Kafka-обработчиков (KafkaExceptionHandler)
+
+   Примечание: все команды user.* — синхронный request/response через Kafka,
+   пара запрос/ответ связана по requestId в заголовке сообщения.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+4. TRANSFER-SERVICE  (Spring Boot, порт 8091)
+   Назначение: переводы между счетами (account/card/phone)
+
+   ▶ ПРИНИМАЕТ:
+      transfer.antifraud.response — решение антифрода по переводу
+                                    (AntifraudResponseConsumer)
+                                    Обновляет статус: REVIEW / COMPLETED / BLOCKED
+
+   ◀ ПУБЛИКУЕТ:
+      transfer.antifraud.check  [Outbox] — запрос на антифрод-проверку перевода
+                                           (AntifraudOutboxHelper)
+                                           Partition key: transferId
+      transfer.notification     [Outbox] — уведомление о статусе перевода
+                                           (TransferNotificationOutboxHelper)
+                                           Статусы: CREATED, REVIEW, COMPLETED,
+                                                    BLOCKED, CANCELLED
+                                           Partition key: clientId
+      transfer.events           [Outbox] — событие истории перевода → history-service
+                                           (HistoryOutboxHelper)
+                                           Partition key: transferId
+      error.logs                         — ошибки обработки (KafkaErrorPublisher)
+
+   Outbox relay: OutboxRelayScheduler публикует события каждые 500ms
+   Idempotency при приёме antifraud.response:
+     existsByAccountTransferIdAndAmount → пропуск дублей
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+5. PAYMENT-API  (Spring Boot, порт 8092)
+   Назначение: API-шлюз платежей, idempotency guard, антифрод-интеграция
+
+   ▶ ПРИНИМАЕТ:
+      payment.antifraud.response — решение антифрода по платежу
+                                   (AntifraudResponseConsumer)
+                                   ALLOW → COMPLETED, BLOCK → BLOCKED, REVIEW → REVIEW
+
+   ◀ ПУБЛИКУЕТ:
+      payment.antifraud.check  [Outbox] — запрос на антифрод-проверку
+                                          (AntifraudKafkaProducer)
+                                          Partition key: paymentId
+      payment.created          [Outbox] — событие создания платежа
+                                          → notification-service, report-service
+                                          Partition key: paymentId
+      payment.status.changed             — обновление статуса платежа
+                                          (PaymentStatusService, напрямую без Outbox)
+                                          → notification-service, report-service
+      account.events           [Outbox] — история платёжных операций → history-service
+                                          (HistoryOutboxHelper)
+                                          Partition key: paymentId
+      error.logs               [Outbox] — ошибки обработки
+
+   Idempotency: SipHash-24 ключ по (clientId + recipient + amount + currency + timeSlot)
+   Защита от race condition: ON CONFLICT (uk_client_idempotency) — PostgreSQL уникальный индекс
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+6. HISTORY-SERVICE  (Quarkus, порт 8093)
+   Назначение: централизованный аудит-журнал всех событий платформы
+
+   ▶ ПРИНИМАЕТ:
+      audit.logs         — аудит CRUD-операций всех Spring Boot сервисов
+                           (HistoryKafkaListener.handleAuditLog)
+      transfer.events    — события переводов от transfer-service
+                           (HistoryKafkaListener.handleTransferEvent)
+      account.events     — события счетов и платежей от account-service / payment-api
+                           (HistoryKafkaListener.handleAccountEvent)
+      error.logs         — ошибки всех сервисов
+                           (HistoryKafkaListener.handleErrorLog)
+      audit-logs-dlq     — [DLQ] необработанные audit.logs → сохраняются с префиксом DLQ_
+      error-logs-dlq     — [DLQ] необработанные error.logs
+
+   ◀ ПУБЛИКУЕТ: ничего — только чтение
+
+   Idempotency: contentHash = SHA-256(serviceName | eventType | eventData)
+                уникальный индекс idx_history_content_hash → ConstraintViolationException = дубль
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+7. NOTIFICATION-SERVICE  (Quarkus, порт 8094)
+   Назначение: push-уведомления (FCM) и email по событиям платёжной платформы
+
+   ▶ ПРИНИМАЕТ:
+      payment.created         — создан новый платёж
+                                (NotificationConsumer.handlePaymentCreated)
+                                → push + email клиенту
+      payment.status.changed  — изменился статус платежа
+                                (NotificationConsumer.handlePaymentStatusChanged)
+                                → push + email; COMPLETED/FAILED/CANCELLED/BLOCKED
+                                  сохраняются в notification_records
+      transfer.notification   — уведомление о статусе перевода
+                                (TransferNotificationConsumer)
+                                → push для всех статусов; email + БД для финальных
+      card.created            — выпущена новая карта
+      card.blocked            — карта заблокирована       ) CardNotificationConsumer
+      card.unblocked          — карта разблокирована      ) → push-уведомление клиенту
+      card.limit.changed      — изменён лимит карты       )
+      auth.user.registered    — зарегистрирован новый пользователь
+                                (RegistrationNotificationConsumer)
+                                → welcome email + push
+
+      [DLQ-топики]:
+      payment.created.dlq        — необработанные payment.created
+      transfer.notification.dlq  — необработанные transfer.notification
+      card.events.dlq            — необработанные card events
+      auth.user.registered.dlq   — необработанные registration events
+
+   ◀ ПУБЛИКУЕТ: ничего — только чтение + внешние вызовы (FCM API, SMTP)
+
+   Idempotency: Redis dedup-ключи с TTL
+     • payment/*:   TTL=24ч  → ключ notif:payment:{id}:{status}
+     • transfer/*:  TTL=6ч   → ключ notif:transfer:{id}:{status}
+     • card/*:      TTL=24ч  → ключ notif:card:{id}:{eventType}
+     • registration: TTL=24ч → ключ notif:registration:{userId}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+8. PROFILE-SERVICE  (Quarkus, порт 8095)
+   Назначение: CRUD профилей клиентов (паспорт, ИНН, СНИЛС, email, телефон)
+
+   ▶ ПРИНИМАЕТ:
+      profile.create          — создать профиль (ProfileConsumer)
+      profile.update          — обновить профиль (ProfileConsumer)
+      profile.delete          — soft-delete профиля (ProfileConsumer)
+      profile.get             — получить профиль по ID (ProfileConsumer)
+      account.details.create  — создать связь счёт-профиль (AccountDetailsConsumer)
+      account.details.update  — обновить AccountDetails (AccountDetailsConsumer)
+      account.details.delete  — удалить AccountDetails (AccountDetailsConsumer)
+      account.details.get     — получить AccountDetails (AccountDetailsConsumer)
+
+   ◀ ПУБЛИКУЕТ:
+      audit.logs              — аудит всех CRUD-операций (AuditProducer)
+      error.logs              — ошибки обработки команд
+
+   Partition key: profileId / accountId
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+9. PUBLIC-INFO-SERVICE  (Quarkus, порт 8096)
+   Назначение: справочники банка: реквизиты, отделения, банкоматы, лицензии, сертификаты
+
+   ▶ ПРИНИМАЕТ (admin-команды для справочников):
+      public-info.bank.create        — создать банковские реквизиты (BankDetailsConsumer)
+      public-info.bank.update        — обновить реквизиты (BankDetailsConsumer)
+      public-info.bank.delete        — удалить реквизиты (BankDetailsConsumer)
+      public-info.branch.create      — создать отделение (BranchConsumer)
+      public-info.branch.update      — обновить отделение
+      public-info.branch.delete      — удалить отделение
+      public-info.atm.create         — создать банкомат (AtmConsumer)
+      public-info.atm.update         — обновить банкомат
+      public-info.atm.delete         — удалить банкомат
+      public-info.certificate.create — добавить сертификат (CertificateConsumer)
+      public-info.certificate.update — обновить сертификат
+      public-info.certificate.delete — удалить сертификат
+      public-info.license.create     — добавить лицензию (LicenseConsumer)
+      public-info.license.update     — обновить лицензию
+      public-info.license.delete     — удалить лицензию
+      public-info.error-logs         — ошибки внутри сервиса (ErrorLogsConsumer)
+
+   ◀ ПУБЛИКУЕТ:
+      public-info.bank.events        — события реквизитов → history-service
+      public-info.branch.events      — события отделений → history-service
+      public-info.atm.events         — события банкоматов → history-service
+      public-info.certificate.events — события сертификатов → history-service
+      public-info.license.events     — события лицензий → history-service
+      audit.logs                     — аудит операций с справочниками (AuditInterceptor)
+      public-info.error-logs         — ошибки сервиса
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+10. REPORT-SERVICE  (Quarkus, порт 8097)
+    Назначение: отчётность — агрегация данных платежей и переводов, генерация CSV
+
+    ▶ ПРИНИМАЕТ:
+       payment.created        — создан платёж: пишется в payment_reports
+                                (PaymentReportConsumer)
+                                Exactly-Once через kafka_idempotent_offset + READ_COMMITTED
+       payment.status.changed — изменился статус: UPSERT в payment_reports
+                                (PaymentReportConsumer)
+                                ON CONFLICT (payment_id) DO UPDATE SET status
+       transfer.notification  — статус перевода: UPSERT в transfer_reports
+                                (TransferReportConsumer)
+                                ON CONFLICT (transfer_id) DO UPDATE SET status
+
+    ◀ ПУБЛИКУЕТ: ничего — только чтение + генерация CSV
+
+    Read/Write splitting:
+      • Запись (консьюмеры) → primary dataSource (порт 5433)
+      • Чтение (CSV, агрегаты, health-check) → replicaDataSource (порт 5434)
+    Партиционирование таблиц: RANGE по report_date (месячные партиции)
+    PartitionScheduler создаёт партиции на 3 месяца вперёд автоматически
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+СВОДНАЯ ТАБЛИЦА ВСЕХ ТОПИКОВ
+
+Топик                        Кто пишет              Кто читает
+─────────────────────────────────────────────────────────────────────────────────
+account.create               внешний клиент/API      account-service
+account.update               внешний клиент/API      account-service
+account.delete               внешний клиент/API      account-service
+account.get                  внешний клиент/API      account-service
+account.getById              внешний клиент/API      account-service
+account.details.create       внешний клиент/API      profile-service
+account.details.update       внешний клиент/API      profile-service
+account.details.delete       внешний клиент/API      profile-service
+account.details.get          внешний клиент/API      profile-service
+external.account.create      account-service         внешний клиент/API
+external.account.update      account-service         внешний клиент/API
+external.account.delete      account-service         внешний клиент/API
+external.account.get         account-service         внешний клиент/API
+external.account.getById     account-service         внешний клиент/API
+account.events               account-service         history-service
+                             payment-api
+auth.login                   внешний клиент/API      authorization-service
+auth.login.response          authorization-service   внешний клиент/API
+auth.validate                внешний клиент/API      authorization-service
+auth.validate.response       authorization-service   внешний клиент/API [устарел для account]
+auth.user.registered         authorization-service   notification-service
+auth.user.events             authorization-service   (зарезервирован для подписчиков)
+user.create                  внешний клиент/API      authorization-service
+user.create.response         authorization-service   внешний клиент/API
+user.update                  внешний клиент/API      authorization-service
+user.update.response         authorization-service   внешний клиент/API
+user.delete                  внешний клиент/API      authorization-service
+user.delete.response         authorization-service   внешний клиент/API
+user.get                     внешний клиент/API      authorization-service
+user.get.response            authorization-service   внешний клиент/API
+payment.antifraud.check      payment-api             antifraud-service
+payment.antifraud.response   antifraud-service       payment-api
+payment.created              payment-api             notification-service, report-service
+payment.status.changed       payment-api             notification-service, report-service
+transfer.antifraud.check     transfer-service        antifraud-service
+transfer.antifraud.response  antifraud-service       transfer-service
+transfer.notification        transfer-service        notification-service, report-service
+transfer.events              transfer-service        history-service
+card.created                 account-service         notification-service
+card.blocked                 account-service         notification-service
+card.unblocked               account-service         notification-service
+card.limit.changed           account-service         notification-service
+profile.create               внешний клиент/API      profile-service
+profile.update               внешний клиент/API      profile-service
+profile.delete               внешний клиент/API      profile-service
+profile.get                  внешний клиент/API      profile-service
+public-info.bank.create      внешний admin           public-info-service
+public-info.bank.update      внешний admin           public-info-service
+public-info.bank.delete      внешний admin           public-info-service
+public-info.branch.create    внешний admin           public-info-service
+public-info.branch.update    внешний admin           public-info-service
+public-info.branch.delete    внешний admin           public-info-service
+public-info.atm.create       внешний admin           public-info-service
+public-info.atm.update       внешний admin           public-info-service
+public-info.atm.delete       внешний admin           public-info-service
+public-info.certificate.*    внешний admin           public-info-service
+public-info.license.*        внешний admin           public-info-service
+public-info.bank.events      public-info-service     history-service (потенциально)
+public-info.branch.events    public-info-service     history-service (потенциально)
+public-info.atm.events       public-info-service     history-service (потенциально)
+public-info.certificate.evt  public-info-service     history-service (потенциально)
+public-info.license.events   public-info-service     history-service (потенциально)
+audit.logs                   account-service         history-service
+                             antifraud-service       account-service (AuditConsumer)
+                             authorization-service   profile-service (sink)
+                             profile-service
+                             public-info-service
+                             transfer-service
+error.logs                   account-service         history-service
+                             antifraud-service
+                             authorization-service
+                             transfer-service
+                             payment-api
+                             public-info-service (as public-info.error-logs)
+audit-logs-dlq               history-service (DLQ)   history-service (retry)
+error-logs-dlq               history-service (DLQ)   history-service (retry)
+payment.created.dlq          notification-service DLQ —
+transfer.notification.dlq    notification-service DLQ —
+card.events.dlq              notification-service DLQ —
+auth.user.registered.dlq     notification-service DLQ —
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+ИТОГО: ~65 топиков (включая DLQ и response-пары)
+Сервисов: 10 (5 Spring Boot + 5 Quarkus)
+
+КЛЮЧЕВЫЕ ЦЕПОЧКИ:
+
+  Платёж:
+  Client → REST → payment-api
+    → [Outbox] payment.antifraud.check → antifraud-service
+    → payment.antifraud.response → payment-api (статус COMPLETED/BLOCKED)
+    → [Outbox] payment.created → notification-service → push/email клиенту
+    → [Outbox] payment.created → report-service → payment_reports
+    → [Outbox] account.events  → history-service → история
+
+  Перевод:
+  Client → REST → transfer-service
+    → [Outbox] transfer.antifraud.check → antifraud-service
+    → transfer.antifraud.response → transfer-service (статус)
+    → [Outbox] transfer.notification → notification-service → push/email
+    → [Outbox] transfer.notification → report-service → transfer_reports
+    → [Outbox] transfer.events → history-service → история
+
+  Регистрация:
+  Client → REST /auth/register → authorization-service
+    → [Outbox] auth.user.registered → notification-service → welcome email/push
+
+

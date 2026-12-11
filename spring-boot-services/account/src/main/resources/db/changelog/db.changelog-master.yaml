@@ -1,0 +1,19 @@
+databaseChangeLog:
+  # B7 (№41): таблицы account_details и audit должны существовать до внешнего ключа credit_card → account_details
+  - include:
+      file: db/changelog/release-0.1.0.0/create-account-tables.xml
+
+  - include:
+      file: db/changelog/2024/02/16-create-credit-card-table.yaml
+
+  - include:
+      file: db/changelog/release-0.2.0.0/create-outbox-events.xml
+
+  - include:
+      file: db/changelog/2024/04/account-number-to-varchar.xml
+
+  # === Новый changeset (Release 0.3.0.0) ===
+  - include:
+      file: db/changelog/release-0.3.0.0/add-entity-id-to-audit.xml
+
+

@@ -1,0 +1,104 @@
+package com.bank.authorization.repository;
+
+import com.bank.authorization.entity.User;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@ExtendWith(SpringExtension.class)
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.ANY)
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+        "spring.liquibase.enabled=false"
+})
+class UserRepositoryTest {
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Test
+    void testFindByProfileId() {
+        User user = givenUserWithRole("ROLE_USER");
+        User savedUser = userRepository.save(user);
+
+        Optional<User> foundUser = userRepository.findByProfileId(savedUser.getProfileId());
+
+        assertTrue(foundUser.isPresent(), "User should be found by profileId");
+        assertEquals(savedUser.getProfileId(), foundUser.get().getProfileId(), "Profile IDs should match");
+        assertEquals("ROLE_USER", foundUser.get().getRole(), "Roles should match");
+    }
+
+    @Test
+    void testFindByProfileId_NotFound() {
+        Optional<User> foundUser = userRepository.findByProfileId(999L);
+
+        assertFalse(foundUser.isPresent(), "User should not be found for non-existent profileId");
+    }
+
+    @Test
+    void testFindByProfileId_WithDifferentRole() {
+        User adminUser = givenUserWithRole("ROLE_ADMIN");
+        User savedAdmin = userRepository.save(adminUser);
+
+        Optional<User> foundUser = userRepository.findByProfileId(savedAdmin.getProfileId());
+
+        assertTrue(foundUser.isPresent(), "Admin user should be found");
+        assertEquals("ROLE_ADMIN", foundUser.get().getRole(), "Admin role should match");
+    }
+
+    @Test
+    void testStaffUserWithoutProfileIdIsSaved() {
+        User operator = new User();
+        operator.setRole("ROLE_OPERATOR");
+        operator.setEmail("operator@example.test");
+        operator.setPassword("password-operator");
+        operator.setStatus("ACTIVE");
+
+        User saved = userRepository.save(operator);
+
+        assertTrue(userRepository.findById(saved.getId()).isPresent(), "Staff user without profileId is stored");
+        assertEquals(null, saved.getProfileId(), "profileId stays NULL, no placeholder value");
+    }
+
+    @Test
+    void testFindByEmail() {
+        User user = givenUserWithRole("ROLE_USER");
+        user.setEmail("find-me@example.test");
+        userRepository.save(user);
+
+        assertTrue(userRepository.findByEmail("find-me@example.test").isPresent());
+        assertFalse(userRepository.findByEmail("nobody@example.test").isPresent());
+    }
+
+    @Test
+    void testExistsByRole() {
+        assertFalse(userRepository.existsByRole("ROLE_ADMIN"));
+
+        userRepository.save(givenUserWithRole("ROLE_ADMIN"));
+
+        assertTrue(userRepository.existsByRole("ROLE_ADMIN"));
+        assertFalse(userRepository.existsByRole("ROLE_OPERATOR"));
+    }
+
+    private User givenUserWithRole(String role) {
+        User user = new User();
+        user.setProfileId((long) (Math.random() * 1000));
+        user.setRole(role);
+        user.setPassword("password-" + Math.random());
+        return user;
+    }
+}
+
+

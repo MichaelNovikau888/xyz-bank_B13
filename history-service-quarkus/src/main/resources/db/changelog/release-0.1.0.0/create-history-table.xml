@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        release-0.1.0.0 — базовая схема history-service.
+
+        Таблица history хранит все события всех сервисов:
+          - audit_id-поля ссылаются на записи аудита в соответствующих сервисах
+            (не FK, т.к. cross-schema references → нарушение изоляции микросервисов)
+          - event_type  — тип события: AUDIT, TRANSFER, ACCOUNT, ERROR, DLQ_*
+          - event_data  — полный JSON payload из Kafka-сообщения
+          - service_name — имя сервиса-источника события
+          - created_at  — момент сохранения в history-service
+    -->
+
+    <changeSet id="0.1.0.0-1" author="xyzbank">
+        <comment>Создание схемы history</comment>
+        <sql>CREATE SCHEMA IF NOT EXISTS history</sql>
+    </changeSet>
+
+    <changeSet id="0.1.0.0-2" author="xyzbank">
+        <comment>Основная таблица истории событий</comment>
+
+        <createTable tableName="history" schemaName="history"
+                     remarks="История событий всех сервисов XYZ-Bank">
+
+            <column name="id" type="BIGINT" autoIncrement="true"
+                    remarks="Технический идентификатор записи">
+                <constraints primaryKey="true" primaryKeyName="pk_history"
+                             nullable="false"/>
+            </column>
+
+            <!-- Ссылки на audit_id из каждого сервиса (не FK — cross-schema) -->
+            <column name="transfer_audit_id" type="BIGINT"
+                    remarks="ID аудит-записи в transfer-service"/>
+            <column name="profile_audit_id" type="BIGINT"
+                    remarks="ID аудит-записи в profile-service"/>
+            <column name="account_audit_id" type="BIGINT"
+                    remarks="ID аудит-записи в account-service"/>
+            <column name="anti_fraud_audit_id" type="BIGINT"
+                    remarks="ID аудит-записи в antifraud-service"/>
+            <column name="public_bank_info_audit_id" type="BIGINT"
+                    remarks="ID аудит-записи в public-info-service"/>
+            <column name="authorization_audit_id" type="BIGINT"
+                    remarks="ID аудит-записи в authorization-service"/>
+
+            <!-- Классификация события -->
+            <column name="event_type" type="VARCHAR(100)"
+                    remarks="Тип события: AUDIT, TRANSFER, ACCOUNT, ERROR, DLQ_AUDIT и т.д."/>
+            <column name="event_data" type="TEXT"
+                    remarks="Полный JSON payload из Kafka-сообщения"/>
+            <column name="service_name" type="VARCHAR(50)"
+                    remarks="Имя сервиса-источника: audit.logs, transfer-service, error.logs и т.д."/>
+
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="NOW()"
+                    remarks="Момент сохранения события в history-service">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="0.1.0.0-3" author="xyzbank">
+        <comment>Индекс по service_name для фильтрации по сервису</comment>
+        <createIndex tableName="history" schemaName="history"
+                     indexName="idx_history_service_name">
+            <column name="service_name"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="0.1.0.0-4" author="xyzbank">
+        <comment>Индекс по event_type для фильтрации по типу события</comment>
+        <createIndex tableName="history" schemaName="history"
+                     indexName="idx_history_event_type">
+            <column name="event_type"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="0.1.0.0-5" author="xyzbank">
+        <comment>Индекс по created_at для сортировки новых первыми</comment>
+        <createIndex tableName="history" schemaName="history"
+                     indexName="idx_history_created_at">
+            <column name="created_at" descending="true"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="0.1.0.0-6" author="xyzbank">
+        <comment>Индекс по transfer_audit_id — частые запросы истории по переводу</comment>
+        <createIndex tableName="history" schemaName="history"
+                     indexName="idx_history_transfer_audit_id">
+            <column name="transfer_audit_id"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>
+
+

@@ -1,0 +1,51 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <changeSet id="create-account-details-2024-001" author="xyz-bank">
+        <createTable tableName="account_details" schemaName="account">
+            <column name="id" type="BIGSERIAL">
+                <constraints primaryKey="true" primaryKeyName="account_details_pkey"/>
+            </column>
+            <column name="passport_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="account_number" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="bank_details_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+
+            <column name="profile_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <!-- Индексы -->
+        <createIndex indexName="idx_account_details_account_number"
+                     tableName="account_details"
+                     schemaName="account">
+            <column name="account_number"/>
+        </createIndex>
+
+        <createIndex indexName="idx_account_details_profile_id"
+                     tableName="account_details"
+                     schemaName="account">
+            <column name="profile_id"/>
+        </createIndex>
+
+        <createIndex indexName="idx_account_details_passport_id"
+                     tableName="account_details"
+                     schemaName="account">
+            <column name="passport_id"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>
+

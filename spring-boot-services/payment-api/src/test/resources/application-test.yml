@@ -1,0 +1,24 @@
+# Test settings -- real values are injected via @DynamicPropertySource
+# ВНИМАНИЕ: профиль «test» в тестах payment-api не активируется (нет @ActiveProfiles), файл сейчас не читается.
+# JWT-настройки тестов (bank.security.jwt.secret|issuer|audience = TestTokens.TEST_*) задаёт
+# AbstractIntegrationTest через @DynamicPropertySource — единственный источник, чтобы секрет не дублировался.
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: none   # Liquibase manages the schema
+    show-sql: true
+  liquibase:
+    enabled: true
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+
+logging:
+  level:
+    com.bank: DEBUG
+    org.testcontainers: INFO
+
+# Тестовые ключи SipHash-24 (не использовать в продакшене)
+payment:
+  idempotency:
+    sip-hash-k0: 0x1122334455667788
+    sip-hash-k1: 0x99aabbccddeeff00
+

@@ -1,0 +1,71 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="
+        http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Release 0.3.0.0 — Soft Delete для таблицы profile.profile.
+
+        Переход с hard delete на soft delete:
+          - profile.delete()  →  profile.deleted_at = NOW(), profile.deleted_by = actor
+
+        Преимущества:
+          1. Аудитоспособность — история удалений сохраняется в БД.
+          2. Восстановление — метод restore(id) сбрасывает deleted_at.
+          3. Связанные данные (AccountDetails, Passport) не трогаются.
+          4. compliance — финансовые регуляторы требуют хранить данные клиентов N лет.
+
+        Поведение:
+          - getAll()  → WHERE deleted_at IS NULL
+          - get(id)   → WHERE id=? AND deleted_at IS NULL
+          - delete()  → SET deleted_at, deleted_by
+          - restore() → SET deleted_at=NULL, deleted_by=NULL
+    -->
+
+    <changeSet id="profile-soft-delete-0.3.0.0" author="xyz-bank">
+
+        <comment>Добавить поля soft delete в таблицу profile.profile</comment>
+
+        <!-- deleted_at: NULL означает активный профиль, NOT NULL — удалённый -->
+        <addColumn tableName="profile" schemaName="profile">
+            <column name="deleted_at"
+                    type="TIMESTAMP WITHOUT TIME ZONE"
+                    remarks="Дата и время soft delete. NULL = активный профиль.">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+
+        <!-- deleted_by: логин или системный идентификатор того, кто удалил -->
+        <addColumn tableName="profile" schemaName="profile">
+            <column name="deleted_by"
+                    type="VARCHAR(100)"
+                    remarks="Логин или идентификатор актора, выполнившего soft delete.">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+
+        <!--
+            Частичный индекс на активные профили.
+            Покрывает WHERE deleted_at IS NULL — именно такой фильтр в getAll() и get(id).
+            Не включает удалённые строки → размер индекса не растёт с историей удалений.
+        -->
+        <sql>
+            CREATE INDEX idx_profile_active
+                ON profile.profile (id)
+                WHERE deleted_at IS NULL;
+        </sql>
+
+        <rollback>
+            <dropIndex tableName="profile" schemaName="profile" indexName="idx_profile_active"/>
+            <dropColumn tableName="profile" schemaName="profile" columnName="deleted_by"/>
+            <dropColumn tableName="profile" schemaName="profile" columnName="deleted_at"/>
+        </rollback>
+
+    </changeSet>
+
+</databaseChangeLog>
+
+

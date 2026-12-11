@@ -1,0 +1,50 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="
+        http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+        Release 0.3.0.0 — добавление entity_id в audit.
+
+        Зачем:
+          AuditServiceImpl.getAuditByEntityId() раньше делал findAll() + regex-поиск
+          по entity_json — O(N) с риском OOM при росте таблицы.
+          Теперь findFirstByEntityId(id) использует этот индекс — O(log N).
+
+        entity_id nullable=true: существующие строки не имеют этого поля,
+        новые записи заполняют его при createAudit().
+    -->
+
+    <changeSet id="account-audit-add-entity-id-0.3.0.0" author="xyz-bank">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists schemaName="account" tableName="audit" columnName="entity_id"/>
+            </not>
+        </preConditions>
+
+        <comment>Add entity_id column and index to account.audit for O(log N) lookup</comment>
+
+        <addColumn schemaName="account" tableName="audit">
+            <column name="entity_id" type="BIGINT">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+
+        <createIndex schemaName="account"
+                     tableName="audit"
+                     indexName="idx_account_audit_entity_id">
+            <column name="entity_id"/>
+        </createIndex>
+
+        <rollback>
+            <dropIndex schemaName="account" tableName="audit" indexName="idx_account_audit_entity_id"/>
+            <dropColumn schemaName="account" tableName="audit" columnName="entity_id"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
+
+

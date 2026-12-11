@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: authorization-app
+
+# Безопасность (SPEC §4.6, B3): токен выпускает и проверяет bank-security-core, фильтр/401/403 — bank-security-spring.
+# Секрет — Base64 от >= 32 байт, общий со всеми сервисами; значения по умолчанию НЕТ, без него сервис не стартует.
+bank:
+  security:
+    jwt:
+      secret: ${JWT_SECRET_KEY}
+      issuer: xyzbank-authorization
+      audience: xyzbank
+    # Остальное — deny by default; /api/v1/auth/me требует токен
+    public-paths: /api/v1/auth/login,/api/v1/auth/register
+  token:
+    ttl-minutes: ${JWT_TTL_MINUTES:60}
+
+# Первый администратор: создаётся при старте, только если оба значения заданы и в БД нет ни одного ADMIN.
+# Значений по умолчанию нет; в лог они не пишутся.
+bootstrap:
+  admin:
+    email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+
+topics:
+  user_create: user.create
+  user_create_response: user.create.response
+  user_update: user.update
+  user_update_response: user.update.response
+  user_delete: user.delete
+  user_delete_response: user.delete.response
+  user_get: user.get
+  user_get_response: user.get.response
+  user_get_all: user.get.all
+  user_get_all_response: user.get.all.response
+  error-logging: error.logs
+  profile_created: profile.created
+
+# Outbox: как часто реле отправляет накопленные события в Kafka (мс).
+outbox:
+  relay:
+    fixed-delay-ms: 500
+

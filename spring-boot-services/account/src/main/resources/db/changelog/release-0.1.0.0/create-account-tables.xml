@@ -1,0 +1,108 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="
+        http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        B7, находка №41: ни один включённый changelog не создавал account.account_details и account.audit,
+        а 2024/02/16-create-credit-card-table.yaml ссылается внешним ключом на account_details(id).
+        На чистой БД Liquibase падал (Hibernate с ddl-auto=update запускается позже и таблицы не успевал создать).
+
+        Все changeset'ы с preConditions onFail="MARK_RAN": на БД, где таблицы уже создал Hibernate,
+        они помечаются выполненными и ничего не меняют.
+        Файл 2024/01/create-account-details.xml в master по-прежнему не включён (в нём нет money/negative_balance).
+        Колонку audit.entity_id и её индекс добавляет release-0.3.0.0 — здесь её намеренно нет.
+    -->
+
+    <changeSet id="account-create-account-details-0.1.0.0" author="xyz-bank">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists schemaName="account" tableName="account_details"/>
+            </not>
+        </preConditions>
+
+        <comment>Счета клиентов; структура = сущность Account</comment>
+
+        <createTable schemaName="account" tableName="account_details">
+            <column name="id" type="BIGSERIAL">
+                <constraints primaryKey="true" primaryKeyName="account_details_pkey"/>
+            </column>
+            <column name="passport_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="account_number" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="bank_details_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="money" type="NUMERIC(38,2)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="negative_balance" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="profile_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <rollback>
+            <dropTable schemaName="account" tableName="account_details"/>
+        </rollback>
+    </changeSet>
+
+    <!-- findAllByProfileId / findByIdAndProfileId (B7) ищут по profile_id -->
+    <changeSet id="account-account-details-profile-id-index-0.1.0.0" author="xyz-bank">
+        <preConditions onFail="MARK_RAN">
+            <tableExists schemaName="account" tableName="account_details"/>
+            <not>
+                <indexExists schemaName="account" tableName="account_details"
+                             indexName="idx_account_details_profile_id"/>
+            </not>
+        </preConditions>
+
+        <createIndex schemaName="account" tableName="account_details"
+                     indexName="idx_account_details_profile_id">
+            <column name="profile_id"/>
+        </createIndex>
+
+        <rollback>
+            <dropIndex schemaName="account" tableName="account_details"
+                       indexName="idx_account_details_profile_id"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="account-create-audit-0.1.0.0" author="xyz-bank">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists schemaName="account" tableName="audit"/>
+            </not>
+        </preConditions>
+
+        <comment>Журнал изменений счетов; структура = сущность Audit (без entity_id — его добавляет 0.3.0.0)</comment>
+
+        <createTable schemaName="account" tableName="audit">
+            <column name="id" type="BIGSERIAL">
+                <constraints primaryKey="true" primaryKeyName="audit_pkey"/>
+            </column>
+            <column name="entity_type" type="VARCHAR(50)"/>
+            <column name="operation_type" type="VARCHAR(255)"/>
+            <column name="created_by" type="VARCHAR(255)"/>
+            <column name="modified_by" type="VARCHAR(255)"/>
+            <column name="created_at" type="TIMESTAMP WITHOUT TIME ZONE"/>
+            <column name="modified_at" type="TIMESTAMP WITHOUT TIME ZONE"/>
+            <column name="new_entity_json" type="TEXT"/>
+            <column name="entity_json" type="TEXT"/>
+        </createTable>
+
+        <rollback>
+            <dropTable schemaName="account" tableName="audit"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
+
