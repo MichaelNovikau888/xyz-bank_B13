@@ -8,3 +8,6 @@
 /common/bank-security-spring/target/
 /history-service-quarkus/target/
 /spring-boot-services/authorization/target/
+
+# Логи — не коммитить
+*.log
